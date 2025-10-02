@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Aim Trainer — HTML + JS</title>
+<style>
+  :root{
+    --bg:#0f1720; --panel:#0b1220; --muted:#9aa6b2; --accent:#1fb6ff;
+    --success:#2dd4bf; --danger:#ff6b6b; --glass: rgba(255,255,255,0.03);
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+  }
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,#061020 0%,var(--bg) 100%);color:#e6eef6}
+  .app{
+    display:grid;grid-template-columns:320px 1fr;gap:20px;max-width:1200px;margin:28px auto;padding:20px;
+  }
+  .panel{
+    background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);
+    border-radius:12px;padding:18px;box-shadow:0 6px 18px rgba(2,6,23,0.6);backdrop-filter: blur(6px);
+    border:1px solid rgba(255,255,255,0.03);
+  }
+  h1{font-size:18px;margin:0 0 12px 0}
+  label{display:block;color:var(--muted);font-size:13px;margin-top:10px}
+  input[type=range]{width:100%}
+  .row{display:flex;gap:8px;align-items:center}
+  .btn{
+    background:var(--accent);color:#04202b;border:none;padding:10px 12px;border-radius:8px;cursor:pointer;font-weight:600;
+  }
+  .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted)}
+  .stats{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .stat{background:var(--glass);padding:10px;border-radius:8px;min-width:120px;text-align:center}
+  .canvas-wrap{position:relative;height:720px;border-radius:12px;overflow:hidden;box-shadow:0 10px 30px rgba(2,6,23,0.6)}
+  canvas{display:block;width:100%;height:100%;background:
+    linear-gradient(180deg, rgba(255,255,255,0.02), transparent)}
+  .overlay-ui{position:absolute;left:12px;top:12px;color:#e6eef6;background:rgba(0,0,0,0.25);padding:8px;border-radius:8px;font-weight:600}
+  footer{grid-column:1/-1;text-align:center;color:var(--muted);margin-top:8px;font-size:13px}
+  .small{font-size:12px;color:var(--muted)}
+  .control-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  .toggle{display:flex;align-items:center;gap:8px}
+  .heat-toggle{display:inline-block;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,0.03);cursor:pointer}
+  .log{max-height:140px;overflow:auto;margin-top:10px;background:rgba(255,255,255,0.02);padding:8px;border-radius:8px;font-size:13px}
+  a.link{color:var(--accent);text-decoration:none}
+  @media (max-width:880px){
+    .app{grid-template-columns:1fr;padding:12px}
+    .canvas-wrap{height:560px}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="panel">
+    <h1>Aim Trainer — Controlli</h1>
+
+    <label>Durata sessione: <span id="durationLabel">60</span> s</label>
+    <input id="duration" type="range" min="10" max="300" value="60">
+
+    <label>Intervallo spawn (più basso = più difficile): <span id="spawnLabel">1.25</span> s</label>
+    <input id="spawn" type="range" min="0.3" max="3" step="0.05" value="1.25">
+
+    <label>Target size (radius px): <span id="sizeLabel">28</span></label>
+    <input id="size" type="range" min="12" max="60" value="28">
+
+    <div class="control-grid">
+      <div>
+        <label class="small">Movimento target</label>
+        <div class="row">
+          <select id="movement">
+            <option value="none">Nessuno (statici)</option>
+            <option value="slow">Lento</option>
+            <option value="med" selected>Medio</option>
+            <option value="fast">Veloce</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="small">Max targets contemporanei</label>
+        <input id="maxTargets" type="range" min="1" max="8" value="3">
+      </div>
+    </div>
+
+    <div style="margin-top:12px" class="row">
+      <button id="startBtn" class="btn">Start</button>
+      <button id="resetBtn" class="btn ghost">Reset</button>
+      <button id="downloadBtn" class="btn ghost" title="Esporta CSV sessione">Download CSV</button>
+    </div>
+
+    <div class="stats" aria-live="polite">
+      <div class="stat">
+        <div class="small">Punteggio</div>
+        <div id="score" style="font-size:20px">0</div>
+      </div>
+      <div class="stat">
+        <div class="small">Shots</div>
+        <div id="shots">0</div>
+      </div>
+      <div class="stat">
+        <div class="small">Precisione</div>
+        <div id="acc">0%</div>
+      </div>
+      <div class="stat">
+        <div class="small">Tempo rimanente</div>
+        <div id="timeLeft">0s</div>
+      </div>
+      <div class="stat">
+        <div class="small">Avg Reaction</div>
+        <div id="avgReaction">— ms</div>
+      </div>
+    </div>
+
+    <div style="margin-top:10px" class="row">
+      <div class="toggle"><input type="checkbox" id="showHeat" checked><label for="showHeat" class="small">Mostra Heatmap</label></div>
+      <div style="flex:1"></div>
+      <div class="small">Sessione: <span id="sessionState">idle</span></div>
+    </div>
+
+    <div class="log" id="log"></div>
+  </div>
+
+  <div class="panel">
+    <div class="canvas-wrap" id="canvasWrap">
+      <div class="overlay-ui" id="overlayUI">Aim Trainer</div>
+      <canvas id="gameCanvas" width="1200" height="720"></canvas>
+      <!-- heatmap canvas: drawn on top of main canvas -->
+      <canvas id="heatmapCanvas" width="1200" height="720" style="position:absolute;left:0;top:0;pointer-events:none"></canvas>
+    </div>
+
+    <footer>
+      Creato per allenarsi — salva il file e aprilo offline. Vuoi features extra? Ti faccio l'analisi dei click in JSON o grafico. <span class="small">Parzival-style humour: mira meglio che nelle tue relazioni amorose 😉</span>
+    </footer>
+  </div>
+</div>
+
+<script>
+/* Aim Trainer — Vanilla JS, single file.
+   Features:
+   - spawn static/moving targets
+   - hits / misses tracking
+   - heatmap overlay of clicks
+   - CSV export
+   - adjustable session parameters
+*/
+
+const canvas = document.getElementById('gameCanvas');
+const heat = document.getElementById('heatmapCanvas');
+const ctx = canvas.getContext('2d', {alpha:true});
+const hctx = heat.getContext('2d', {alpha:true});
+const startBtn = document.getElementById('startBtn');
+const resetBtn = document.getElementById('resetBtn');
+const downloadBtn = document.getElementById('downloadBtn');
+const duration = document.getElementById('duration');
+const spawn = document.getElementById('spawn');
+const sizeInput = document.getElementById('size');
+const movement = document.getElementById('movement');
+const maxTargetsInput = document.getElementById('maxTargets');
+const showHeat = document.getElementById('showHeat');
+
+const durationLabel = document.getElementById('durationLabel');
+const spawnLabel = document.getElementById('spawnLabel');
+const sizeLabel = document.getElementById('sizeLabel');
+const scoreEl = document.getElementById('score');
+const shotsEl = document.getElementById('shots');
+const accEl = document.getElementById('acc');
+const timeLeftEl = document.getElementById('timeLeft');
+const avgReactionEl = document.getElementById('avgReaction');
+const sessionState = document.getElementById('sessionState');
+const logEl = document.getElementById('log');
+
+let W, H, lastTime;
+function resizeCanvas(){
+  // keep canvas resolution high but responsive
+  const rect = document.getElementById('canvasWrap').getBoundingClientRect();
+  W = Math.floor(rect.width);
+  H = Math.floor(rect.height);
+  canvas.width = W; canvas.height = H;
+  heat.width = W; heat.height = H;
+}
+window.addEventListener('resize', () => { resizeCanvas(); drawOnce(); });
+resizeCanvas();
+
+let running=false;
+let targets = [];
+let lastSpawn = 0;
+let nextSpawnInterval = parseFloat(spawn.value);
+let score = 0, shots=0, hits=0;
+let sessionStart = 0, sessionDuration = parseInt(duration.value,10);
+let logs = []; // {type:'hit'|'miss', time, x,y, tx,ty, reaction}
+let reactionTimes = [];
+
+duration.addEventListener('input', ()=>{ durationLabel.textContent = duration.value; });
+spawn.addEventListener('input', ()=>{ spawnLabel.textContent = parseFloat(spawn.value).toFixed(2); nextSpawnInterval = parseFloat(spawn.value); });
+sizeInput.addEventListener('input', ()=>{ sizeLabel.textContent = sizeInput.value; });
+durationLabel.textContent = duration.value;
+spawnLabel.textContent = parseFloat(spawn.value).toFixed(2);
+sizeLabel.textContent = sizeInput.value;
+
+function rand(min,max){ return Math.random()*(max-min)+min; }
+
+function spawnTarget(){
+  const r = parseInt(sizeInput.value,10);
+  const x = rand(r, W-r);
+  const y = rand(r+30, H-r-10);
+  let speed = 0;
+  const mv = movement.value;
+  if(mv==='slow') speed = rand(10,30);
+  else if(mv==='med') speed = rand(30,70);
+  else if(mv==='fast') speed = rand(70,140);
+  const angle = rand(0, Math.PI*2);
+  const vx = Math.cos(angle)*speed;
+  const vy = Math.sin(angle)*speed;
+  return { x,y, r, vx, vy, spawnAt: performance.now(), ttl: 8000 + rand(-2000,2000) };
+}
+
+function update(dt){
+  if(!running) return;
+  const now = performance.now();
+
+  // spawn logic
+  if(now - lastSpawn > nextSpawnInterval*1000 && targets.length < parseInt(maxTargetsInput.value,10)){
+    targets.push(spawnTarget());
+    lastSpawn = now;
+  }
+
+  // update target positions (simple Euler)
+  for(let t of targets){
+    if(t.vx || t.vy){
+      t.x += t.vx * (dt/1000);
+      t.y += t.vy * (dt/1000);
+      // bounce edges
+      if(t.x < t.r){ t.x = t.r; t.vx *= -1; }
+      if(t.x > W - t.r){ t.x = W - t.r; t.vx *= -1; }
+      if(t.y < t.r){ t.y = t.r; t.vy *= -1; }
+      if(t.y > H - t.r){ t.y = H - t.r; t.vy *= -1; }
+    }
+    // TTL remove
+    if(now - t.spawnAt > t.ttl){
+      // treat as missed (target despawned)
+      logs.push({type:'despawn', time:now - sessionStart, x:null,y:null, tx:t.x, ty:t.y, reaction:null});
+      targets = targets.filter(x=>x!==t);
+    }
+  }
+
+  // session end check
+  const elapsed = (now - sessionStart)/1000;
+  if(elapsed >= sessionDuration){ endSession(); }
+}
+
+function draw(){
+  // clear
+  ctx.clearRect(0,0,W,H);
+  // subtle grid/background
+  ctx.fillStyle = 'rgba(255,255,255,0.02)';
+  ctx.fillRect(0,0,W,H);
+
+  // draw targets
+  for(let t of targets){
+    // outer glow
+    const grd = ctx.createRadialGradient(t.x, t.y, t.r*0.2, t.x, t.y, t.r*2);
+    grd.addColorStop(0, 'rgba(255,255,255,0.06)');
+    grd.addColorStop(0.6, 'rgba(255,255,255,0.02)');
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grd;
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, t.r*1.8, 0, Math.PI*2);
+    ctx.fill();
+
+    // target body
+    ctx.beginPath();
+    ctx.fillStyle = '#ff5d5d';
+    ctx.arc(t.x, t.y, t.r, 0, Math.PI*2);
+    ctx.fill();
+
+    // inner circle
+    ctx.beginPath();
+    ctx.fillStyle = '#0b1220';
+    ctx.arc(t.x, t.y, Math.max(2, Math.floor(t.r*0.35)), 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // HUD (top-left)
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(10,10,220,56);
+  ctx.fillStyle = '#e6eef6';
+  ctx.font = '600 14px Inter, Arial';
+  ctx.fillText(`Score: ${score}`, 20, 32);
+  ctx.fillText(`Hits: ${hits}  Shots: ${shots}`, 20, 50);
+
+  // heatmap visibility toggle handled separately (heatmap drawn on own canvas)
+
+}
+
+function drawHeatmap(){
+  hctx.clearRect(0,0,W,H);
+  if(!showHeat.checked) return;
+  // draw semi-transparent circles for each click in logs (both hits and misses)
+  for(let i=0;i<logs.length;i++){
+    const e = logs[i];
+    if(!e.x || !e.y) continue;
+    const intensity = e.type==='hit'?0.35:0.12;
+    const size = e.type==='hit'?18:10;
+    const g = hctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, size*2);
+    g.addColorStop(0, `rgba(255,99,71,${intensity})`);
+    g.addColorStop(1, `rgba(255,99,71,0)`);
+    hctx.fillStyle = g;
+    hctx.beginPath();
+    hctx.arc(e.x, e.y, size*1.8, 0, Math.PI*2);
+    hctx.fill();
+  }
+}
+
+function loop(now){
+  if(!lastTime) lastTime = now;
+  const dt = now - lastTime;
+  update(dt);
+  draw();
+  drawHeatmap();
+  lastTime = now;
+  if(running) requestAnimationFrame(loop);
+}
+
+function drawOnce(){ draw(); drawHeatmap(); }
+
+canvas.addEventListener('mousedown', (ev)=>{
+  // compute coordinates relative to canvas
+  const rect = canvas.getBoundingClientRect();
+  const x = (ev.clientX - rect.left);
+  const y = (ev.clientY - rect.top);
+  shots++;
+  let hitTarget = null;
+  for(let t of targets){
+    const dx = x - t.x;
+    const dy = y - t.y;
+    if(dx*dx + dy*dy <= t.r*t.r){
+      hitTarget = t;
+      break;
+    }
+  }
+  const now = performance.now();
+  if(hitTarget){
+    hits++; score += Math.max(1, Math.round(100 - hitTarget.r)); // score scaled by size
+    const reaction = Math.round(now - hitTarget.spawnAt);
+    reactionTimes.push(reaction);
+    logs.push({type:'hit', time:now - sessionStart, x, y, tx:hitTarget.x, ty:hitTarget.y, reaction});
+    // remove hit target
+    targets = targets.filter(t=>t!==hitTarget);
+  } else {
+    logs.push({type:'miss', time:now - sessionStart, x, y, tx:null, ty:null, reaction:null});
+  }
+  updateStats();
+});
+
+function updateStats(){
+  scoreEl.textContent = score;
+  shotsEl.textContent = shots;
+  const acc = shots? Math.round((hits/shots)*1000)/10 : 0;
+  accEl.textContent = `${acc}%`;
+  const avg = reactionTimes.length? Math.round((reactionTimes.reduce((a,b)=>a+b,0)/reactionTimes.length)) : '—';
+  avgReactionEl.textContent = typeof avg === 'number' ? `${avg} ms` : '—';
+}
+
+function startSession(){
+  if(running) return;
+  // reset counters
+  targets = [];
+  lastSpawn = performance.now();
+  score = 0; shots = 0; hits = 0; logs = []; reactionTimes = [];
+  sessionDuration = parseInt(duration.value,10);
+  nextSpawnInterval = parseFloat(spawn.value);
+  sessionStart = performance.now();
+  running = true;
+  sessionState.textContent = 'running';
+  startBtn.textContent = 'Running...';
+  startBtn.disabled = true;
+  lastTime = 0;
+  requestAnimationFrame(loop);
+  updateStats();
+  logEl.innerHTML = '<div class="small">Session started — buona mira!</div>';
+}
+
+function endSession(){
+  running = false;
+  sessionState.textContent = 'finished';
+  startBtn.textContent = 'Start';
+  startBtn.disabled = false;
+  // final log summary
+  const now = performance.now();
+  const elapsed = Math.round((now - sessionStart)/1000);
+  logEl.innerHTML = `<div class="small">Session finished — durata ${elapsed}s, score ${score}, hits ${hits}, shots ${shots}, precisione ${shots?Math.round((hits/shots)*1000)/10:0}%</div>`;
+  // keep drawings visible
+  updateStats();
+}
+
+function resetAll(){
+  running = false;
+  targets = []; logs = []; reactionTimes = [];
+  score = shots = hits = 0;
+  sessionState.textContent = 'idle';
+  startBtn.disabled = false; startBtn.textContent = 'Start';
+  lastSpawn = 0;
+  ctx.clearRect(0,0,W,H);
+  hctx.clearRect(0,0,W,H);
+  updateStats();
+  logEl.innerHTML = '<div class="small">Reset effettuato.</div>';
+}
+
+startBtn.addEventListener('click', startSession);
+resetBtn.addEventListener('click', resetAll);
+
+downloadBtn.addEventListener('click', ()=>{
+  if(logs.length === 0){ alert('Nessun dato da esportare. Gioca una sessione prima.'); return; }
+  // CSV header
+  const header = ['type','time_ms','click_x','click_y','target_x','target_y','reaction_ms'];
+  const rows = [header.join(',')];
+  for(const r of logs){
+    rows.push([
+      r.type,
+      Math.round(r.time),
+      r.x!==null ? Math.round(r.x) : '',
+      r.y!==null ? Math.round(r.y) : '',
+      r.tx!==null ? Math.round(r.tx) : '',
+      r.ty!==null ? Math.round(r.ty) : '',
+      r.reaction!==null ? r.reaction : ''
+    ].join(','));
+  }
+  const csv = rows.join('\n');
+  const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `aim_session_${new Date().toISOString().replace(/[:.]/g,'-')}.csv`;
+  document.body.appendChild(a); a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+});
+
+// initial draw
+drawOnce();
+updateStats();
+
+</script>
